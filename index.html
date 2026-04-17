@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The TutorX - Map</title>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.4.1/dist/MarkerCluster.css"/>
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.4.1/dist/MarkerCluster.Default.css"/>
+<script src="https://unpkg.com/leaflet.markercluster@1.4.1/dist/leaflet.markercluster.js"></script>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.3.0/papaparse.min.js"></script>
+
+<style>
+:root { --blue: #002d5e; --gold: #c5a059; }
+
+html, body {
+    margin:0;
+    height:100%;
+    font-family:'Segoe UI', Arial, sans-serif;
+}
+
+#map {
+    height:100vh;
+    width:100%;
+}
+
+/* SEARCH UI */
+.search {
+    position:absolute;
+    top:15px;
+    left:50%;
+    transform:translateX(-50%);
+    z-index:1000;
+    width:90%;
+    max-width:450px;
+}
+
+.search-box {
+    display:flex;
+    align-items:center;
+    background:white;
+    border-radius:50px;
+    border:2px solid var(--blue);
+    box-shadow:0 4px 15px rgba(0,0,0,0.25);
+    padding:6px 12px;
+}
+
+.brand {
+    background:var(--blue);
+    color:var(--gold);
+    padding:6px 15px;
+    border-radius:20px;
+    font-weight:bold;
+    margin-right:10px;
+    font-size:14px;
+}
+
+.search-box input {
+    border:none;
+    outline:none;
+    width:100%;
+    padding:8px;
+    font-size:16px;
+}
+
+/* POPUP */
+.popup {
+    text-align:center;
+    padding:5px;
+}
+
+.popup h3 {
+    margin:0;
+    color:var(--blue);
+    font-size:16px;
+}
+
+.popup p {
+    margin:5px 0 0;
+    font-size:13px;
+    color:#444;
+}
+</style>
+</head>
+
+<body>
+
+<div class="search">
+    <div class="search-box">
+        <div class="brand">TutorX</div>
+        <input id="searchInput" placeholder="Tìm gia sư hoặc khu vực...">
+    </div>
+</div>
+
+<div id="map"></div>
+
+<script>
+
+// ===== 1. MAP =====
+const map = L.map('map', { zoomControl:false }).setView([10.77, 106.7], 12);
+L.control.zoom({ position:'bottomright' }).addTo(map);
+
+L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png').addTo(map);
+
+// ===== 2. ICON =====
+const redIcon = L.icon({
+    iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-red.png',
+    shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/0.7.7/images/marker-shadow.png',
+    iconSize: [25, 41],
+    iconAnchor: [12, 41],
+    popupAnchor: [1, -34],
+    shadowSize: [41, 41]
+});
+
+// ===== 3. CLUSTER (FIX MÀU CỨNG) =====
+const cluster = L.markerClusterGroup({
+    showCoverageOnHover:false,
+    spiderfyOnMaxZoom:true,
+    zoomToBoundsOnClick:true,
+    disableClusteringAtZoom:17,
+
+    iconCreateFunction: function(c){
+        const count = c.getChildCount();
+
+        return L.divIcon({
+            html:`<div style="
+                background:#002d5e;
+                color:white;
+                border-radius:50%;
+                width:42px;
+                height:42px;
+                display:flex;
+                align-items:center;
+                justify-content:center;
+                font-weight:bold;
+                border:3px solid #c5a059;
+                box-shadow:0 0 10px rgba(0,0,0,0.3);
+            ">${count}</div>`,
+            className:'',
+            iconSize:[42,42]
+        });
+    }
+});
+
+let markersData = [];
+
+// ===== 4. CSV =====
+const csvUrl = "https://docs.google.com/spreadsheets/d/e/2PACX-1vSlme3uuLIsQM0gadgkE3zRnviTSjXjQUaMEnlTd1qMNGemZZ0JuzGwsyhx0zn84RP_USkbKmGvDVAa/pub?gid=0&single=true&output=csv";
+
+// ===== 5. LOAD DATA =====
+Papa.parse(csvUrl, {
+    download:true,
+    header:false,
+    skipEmptyLines:true,
+
+    complete:function(results){
+
+        console.log("DATA:", results.data);
+
+        let bounds=[];
+
+        for(let i=1; i<results.data.length; i++){
+
+            let row = results.data[i];
+
+            let lat = parseFloat((row[1]||"").toString().replace(",","."));
+            let lng = parseFloat((row[2]||"").toString().replace(",","."));
+
+            if(isNaN(lat) || isNaN(lng)) continue;
+
+            let address = row[0] || "Gia sư";
+
+            const marker = L.marker([lat,lng], {icon:redIcon});
+
+            marker.bindPopup(`
+                <div class="popup">
+                    <h3>Gia sư TutorX</h3>
+                    <p>📍 ${address}</p>
+                </div>
+            `);
+
+            cluster.addLayer(marker);
+
+            markersData.push({
+                marker: marker,
+                text: address.toLowerCase()
+            });
+
+            bounds.push([lat,lng]);
+        }
+
+        map.addLayer(cluster);
+
+        if(bounds.length > 0){
+            map.fitBounds(bounds, {padding:[50,50]});
+        } else {
+            alert("Không có dữ liệu hợp lệ!");
+        }
+    },
+
+    error:function(err){
+        console.error("Lỗi dữ liệu:", err);
+        alert("Không load được dữ liệu từ Google Sheets!");
+    }
+});
+
+// ===== 6. SEARCH (FIX UX) =====
+let debounce;
+
+document.getElementById("searchInput").addEventListener("input", function(e){
+
+    clearTimeout(debounce);
+
+    debounce = setTimeout(() => {
+
+        let q = e.target.value.toLowerCase();
+
+        cluster.clearLayers();
+
+        // 👉 FIX: nếu rỗng → show tất cả
+        if(q === ""){
+            markersData.forEach(item => cluster.addLayer(item.marker));
+            return;
+        }
+
+        markersData.forEach(item => {
+            if(item.text.includes(q)){
+                cluster.addLayer(item.marker);
+            }
+        });
+
+    }, 300);
+});
+
+</script>
+
+</body>
+</html>
